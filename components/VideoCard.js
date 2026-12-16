@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  Component,
   useCallback,
   useEffect,
   useRef,
@@ -11,6 +12,26 @@ import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import SoundBar from './SoundBar';
 import SoundDisc from './SoundDisc';
+
+/* MBROJTËS: nëse zëri prishet, faqja nuk bie më */
+class Safe extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { failed: false };
+  }
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(error) {
+    console.error('Sound component error:', error?.message);
+  }
+
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
 
 /* ZËRI I PËRBASHKËT PËR TË GJITHA VIDEOT */
 let userMuted = false;
@@ -310,25 +331,30 @@ export default function VideoCard({ v, me }) {
     let active = true;
 
     (async () => {
-      const { data: s } = await supabase
-        .from('sounds')
-        .select('id,title,audio_url,owner_id')
-        .eq('id', v.sound_id)
-        .maybeSingle();
-
-      if (!s || !active) return;
-
-      let owner = null;
-      if (s.owner_id) {
-        const { data: o } = await supabase
-          .from('profiles')
-          .select('id,username,avatar_url')
-          .eq('id', s.owner_id)
+      try {
+        const { data: s } = await supabase
+          .from('sounds')
+          .select('id,title,audio_url,owner_id')
+          .eq('id', v.sound_id)
           .maybeSingle();
-        owner = o;
-      }
 
-      if (active) setSound({ ...s, owner });
+        if (!s || !active) return;
+
+        let owner = null;
+        if (s.owner_id) {
+          const { data: o } = await supabase
+            .from('profiles')
+            .select('id,username,avatar_url')
+            .eq('id', s.owner_id)
+            .maybeSingle();
+          owner = o;
+        }
+
+        // vendos zërin vetëm kur ka pronar, që mos prishet SoundBar/SoundDisc
+        if (active && owner) setSound({ ...s, owner });
+      } catch (err) {
+        console.error('Sound load error:', err?.message);
+      }
     })();
 
     return () => {
@@ -814,7 +840,7 @@ export default function VideoCard({ v, me }) {
               />
             ) : (
               <div className="grid h-[52px] w-[52px] place-items-center rounded-full border-2 border-white bg-purple-600 text-xl font-bold">
-                {username[0].toUpperCase()}
+                {(username[0] || 'U').toUpperCase()}
               </div>
             )}
           </Link>
@@ -862,7 +888,9 @@ export default function VideoCard({ v, me }) {
         />
 
         {/* DISKU I ZËRIT */}
-        <SoundDisc sound={sound} />
+        <Safe>
+          <SoundDisc sound={sound} />
+        </Safe>
       </div>
 
       {/* INFORMACIONI POSHTË MAJTAS (ngritur mbi menunë) */}
@@ -899,7 +927,9 @@ export default function VideoCard({ v, me }) {
 
         {/* SHIRITI I MUZIKËS */}
         <div className="mb-3">
-          <SoundBar sound={sound} />
+          <Safe>
+            <SoundBar sound={sound} />
+          </Safe>
         </div>
 
         <div className="flex items-center gap-2 text-xs text-white/90 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
@@ -955,7 +985,7 @@ export default function VideoCard({ v, me }) {
                       />
                     ) : (
                       <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-purple-600 text-sm font-bold">
-                        {(c.profiles?.username || '?')[0].toUpperCase()}
+                        {((c.profiles?.username || '?')[0] || '?').toUpperCase()}
                       </div>
                     )}
 
