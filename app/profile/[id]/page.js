@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 import useUser from '@/lib/useUser';
 import ProfileVideoViewer from '@/components/ProfileVideoViewer';
+import VideoMenu from '@/components/VideoMenu';
 
 const fmt = (n) => {
   n = Number(n) || 0;
@@ -34,13 +35,20 @@ export default function Profile() {
   const isMe = me?.id === id;
 
   async function load() {
+    // Videot private i shikon vetëm pronari
+    let videosQuery = supabase
+      .from('videos')
+      .select('*,likes(count)')
+      .eq('user_id', id)
+      .order('created_at', { ascending: false });
+
+    if (me?.id !== id) {
+      videosQuery = videosQuery.eq('is_private', false);
+    }
+
     const [a, b, f1, f2] = await Promise.all([
       supabase.from('profiles').select('*').eq('id', id).single(),
-      supabase
-        .from('videos')
-        .select('*,likes(count)')
-        .eq('user_id', id)
-        .order('created_at', { ascending: false }),
+      videosQuery,
       supabase
         .from('follows')
         .select('*', { count: 'exact', head: true })
@@ -246,6 +254,24 @@ export default function Profile() {
             <span className="absolute bottom-1 left-1 z-10 rounded-full bg-black/60 px-2 py-0.5 text-xs font-bold text-white pointer-events-none">
               👁 {fmt(v.views)}
             </span>
+
+            {v.is_private && (
+              <span className="absolute bottom-1 right-1 z-10 rounded-full bg-black/60 px-2 py-0.5 text-xs text-white pointer-events-none">
+                🔒
+              </span>
+            )}
+
+            {isMe && (
+              <VideoMenu
+                video={v}
+                onUpdate={(nv) =>
+                  setVs((list) => list.map((x) => (x.id === nv.id ? nv : x)))
+                }
+                onDelete={(vid) =>
+                  setVs((list) => list.filter((x) => x.id !== vid))
+                }
+              />
+            )}
           </div>
         ))}
       </div>
