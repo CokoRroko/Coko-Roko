@@ -275,6 +275,24 @@ export default function VideoCard({ v, me }) {
   const avatar = v.profiles?.avatar_url;
   const ownVideo = me?.id === v.user_id;
 
+  /* FORMATI DHE PRERJA */
+  const trimStart = Number(v.trim_start || 0);
+  const trimEnd = v.trim_end ? Number(v.trim_end) : null;
+  const isVertical = !v.aspect || v.aspect === '9:16';
+
+  function onVideoMeta(e) {
+    if (trimStart > 0) e.target.currentTime = trimStart;
+  }
+
+  function onVideoTime(e) {
+    const el = e.target;
+    if (trimEnd && el.currentTime >= trimEnd) {
+      el.currentTime = trimStart;
+    } else if (el.currentTime < trimStart) {
+      el.currentTime = trimStart;
+    }
+  }
+
   /* KONTROLLO LOGIN */
   const needLogin = useCallback(() => {
     if (!me) {
@@ -731,8 +749,12 @@ export default function VideoCard({ v, me }) {
         playsInline
         muted={muted}
         preload={load ? 'metadata' : 'none'}
-        className="absolute inset-0 z-0 h-full w-full object-cover"
+        className={`absolute inset-0 z-0 h-full w-full ${
+          isVertical ? 'object-cover' : 'object-contain'
+        }`}
         onClick={handleVideoClick}
+        onLoadedMetadata={onVideoMeta}
+        onTimeUpdate={onVideoTime}
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
       />
