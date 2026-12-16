@@ -7,10 +7,26 @@ import { supabase } from '@/lib/supabase'
 // Madhësia maksimale e videos në MB (ndryshoje nëse të duhet)
 const MAX_MB = 30
 
+// Raportet e disponueshme
+const RATIOS = [
+  { key: '9:16', w: 9, h: 16, label: '9:16' },
+  { key: '16:9', w: 16, h: 9, label: '16:9' },
+  { key: '1:1', w: 1, h: 1, label: '1:1' },
+  { key: '4:5', w: 4, h: 5, label: '4:5' },
+]
+
+const fmtTime = (s) => {
+  s = Math.max(0, Number(s) || 0)
+  const m = Math.floor(s / 60)
+  const sec = (s % 60).toFixed(1).padStart(4, '0')
+  return `${m}:${sec}`
+}
+
 export default function CreateVideoPage() {
   const router = useRouter()
   const galleryRef = useRef(null)
   const cameraRef = useRef(null)
+  const videoRef = useRef(null)
 
   const [file, setFile] = useState(null)
   const [previewUrl, setPreviewUrl] = useState(null)
@@ -18,6 +34,12 @@ export default function CreateVideoPage() {
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState(null)
   const [facing, setFacing] = useState('environment')
+
+  // Raporti dhe prerja
+  const [ratio, setRatio] = useState(RATIOS[0])
+  const [duration, setDuration] = useState(0)
+  const [trimStart, setTrimStart] = useState(0)
+  const [trimEnd, setTrimEnd] = useState(0)
 
   function handleFile(e) {
     const f = e.target.files?.[0]
@@ -35,6 +57,9 @@ export default function CreateVideoPage() {
     if (previewUrl) URL.revokeObjectURL(previewUrl)
     setFile(f)
     setPreviewUrl(URL.createObjectURL(f))
+    setDuration(0)
+    setTrimStart(0)
+    setTrimEnd(0)
     setError(null)
   }
 
@@ -42,7 +67,41 @@ export default function CreateVideoPage() {
     if (previewUrl) URL.revokeObjectURL(previewUrl)
     setFile(null)
     setPreviewUrl(null)
+    setDuration(0)
+    setTrimStart(0)
+    setTrimEnd(0)
     setError(null)
+  }
+
+  function onMeta(e) {
+    const d = e.target.duration
+    if (d && isFinite(d)) {
+      setDuration(d)
+      setTrimStart(0)
+      setTrimEnd(d)
+    }
+  }
+
+  // Luan vetëm pjesën e zgjedhur
+  function onTimeUpdate(e) {
+    const v = e.target
+    if (trimEnd && v.currentTime >= trimEnd) {
+      v.currentTime = trimStart
+    } else if (v.currentTime < trimStart) {
+      v.currentTime = trimStart
+    }
+  }
+
+  function changeStart(val) {
+    const s = Math.min(Number(val), trimEnd - 0.5)
+    setTrimStart(Math.max(0, s))
+    if (videoRef.current) videoRef.current.currentTime = Math.max(0, s)
+  }
+
+  function changeEnd(val) {
+    const e = Math.max(Number(val), trimStart + 0.5)
+    setTrimEnd(Math.min(duration, e))
+    if (videoRef.current) videoRef.current.currentTime = Math.max(trimStart, e - 1)
   }
 
   async function publish() {
@@ -90,6 +149,9 @@ export default function CreateVideoPage() {
         soundId = newSound?.id || null
       }
 
+      // Prerja: ruhet vetëm nëse është ndryshuar
+      const trimmed = duration > 0 && (trimStart > 0.05 || trimEnd < duration - 0.05)
+
       const { data: inserted, error: insertError } = await supabase
         .from('videos')
         .insert({
@@ -97,6 +159,9 @@ export default function CreateVideoPage() {
           caption: caption.trim(),
           user_id: user.id,
           sound_id: soundId,
+          aspect: ratio.key,
+          trim_start: trimmed ? Number(trimStart.toFixed(2)) : 0,
+          trim_end: trimmed ? Number(trimEnd.toFixed(2)) : null,
         })
         .select('id')
         .single()
@@ -168,16 +233,87 @@ export default function CreateVideoPage() {
           </div>
         </div>
       ) : (
-        /* HAPI 2: pamja paraprake + përshkrimi + publiko */
+        /* HAPI 2: pamja paraprake + raporti + prerja + përshkrimi + publiko */
         <div>
-          <div className="mb-3 overflow-hidden rounded-3xl border border-white/10">
+          {/* Pamja paraprake me raportin e zgjedhur */}
+          <div
+            className="mx-auto mb-3 overflow-hidden rounded-3xl border border-white/10 bg-black"
+            style={{
+              aspectRatio: `${ratio.w} / ${ratio.h}`,
+              width: `min(100%, calc(50vh * ${ratio.w / ratio.h}))`,
+            }}
+          >
             <video
+              ref={videoRef}
               src={previewUrl}
               controls
               playsInline
-              className="max-h-[50vh] w-full bg-black object-contain"
+              onLoadedMetadata={onMeta}
+              onTimeUpdate={onTimeUpdate}
+              className="h-full w-full bg-black object-cover"
             />
           </div>
+
+          {/* Raportet */}
+          <p className="mb-2 text-sm font-bold text-white/70">Formati</p>
+          <div className="mb-4 grid grid-cols-4 gap-2">
+            {RATIOS.map((r) => (
+              <button
+                key={r.key}
+                type="button"
+                onClick={() => setRatio(r)}
+                className={
+                  'rounded-xl py-2 text-sm font-bold active:scale-95 ' +
+                  (ratio.key === r.key
+                    ? 'bg-gradient-to-r from-pink-500 to-yellow-400 text-black'
+                    : 'border border-white/10 bg-[#161625] text-white')
+                }
+              >
+                {r.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Prerja */}
+          {duration > 0 && (
+            <div className="mb-4 rounded-2xl border border-white/10 bg-[#161625] p-4">
+              <p className="mb-3 text-sm font-bold text-white/70">
+                ✂️ Prerja ({fmtTime(trimEnd - trimStart)})
+              </p>
+
+              <div className="mb-3">
+                <div className="mb-1 flex justify-between text-xs text-white/60">
+                  <span>Fillimi</span>
+                  <span>{fmtTime(trimStart)}</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={duration}
+                  step={0.1}
+                  value={trimStart}
+                  onChange={(e) => changeStart(e.target.value)}
+                  className="w-full"
+                />
+              </div>
+
+              <div>
+                <div className="mb-1 flex justify-between text-xs text-white/60">
+                  <span>Fundi</span>
+                  <span>{fmtTime(trimEnd)}</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={duration}
+                  step={0.1}
+                  value={trimEnd}
+                  onChange={(e) => changeEnd(e.target.value)}
+                  className="w-full"
+                />
+              </div>
+            </div>
+          )}
 
           <button
             type="button"
