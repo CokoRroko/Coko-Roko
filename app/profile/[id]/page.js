@@ -106,6 +106,19 @@ export default function Profile() {
     e.preventDefault();
     setSaving(true);
     setErr('');
+
+    // Username: pa @, shkronja të vogla, 3-20 karaktere
+    const clean = (form.username || '')
+      .trim()
+      .toLowerCase()
+      .replace(/^@/, '');
+
+    if (!/^[a-z0-9_.]{3,20}$/.test(clean)) {
+      setErr('Username: 3-20 shkronja, numra, _ ose . (pa hapësira)');
+      setSaving(false);
+      return;
+    }
+
     try {
       let avatar_url = form.avatar_url;
 
@@ -122,12 +135,22 @@ export default function Profile() {
       const { error } = await supabase
         .from('profiles')
         .update({
-          username: (form.username || '').trim(),
+          display_name: (form.display_name || '').trim(),
+          username: clean,
           bio: form.bio,
           avatar_url,
         })
         .eq('id', id);
-      if (error) throw error;
+
+      if (error) {
+        if (error.code === '23505') {
+          setErr('Ky username është i zënë, zgjidh një tjetër.');
+        } else {
+          setErr('Nuk u ruajt. Provo përsëri.');
+        }
+        setSaving(false);
+        return;
+      }
 
       setEd(false);
       load();
@@ -150,7 +173,8 @@ export default function Profile() {
           alt=""
           className="w-24 h-24 rounded-full bg-gradient-to-br from-violet to-brand object-cover"
         />
-        <h1 className="text-xl font-bold">@{p.username}</h1>
+        <h1 className="text-xl font-bold">{p.display_name || p.username}</h1>
+        <p className="text-white/60 text-sm -mt-1">@{p.username}</p>
         <p className="text-white/70 text-sm text-center">{p.bio}</p>
 
         <div className="flex gap-6 text-center text-sm">
@@ -205,7 +229,13 @@ export default function Profile() {
         <form onSubmit={save} className="space-y-3 my-4">
           <input
             className="inp"
-            placeholder="Emri i përdoruesit"
+            placeholder="Emri (mund ta vësh si të duash)"
+            value={form.display_name || ''}
+            onChange={(e) => setForm({ ...form, display_name: e.target.value })}
+          />
+          <input
+            className="inp"
+            placeholder="@username (unik)"
             value={form.username || ''}
             onChange={(e) => setForm({ ...form, username: e.target.value })}
           />
